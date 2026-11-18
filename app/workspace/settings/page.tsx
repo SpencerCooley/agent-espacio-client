@@ -50,6 +50,7 @@ import {
   Image as ImageIcon,
   Info as InfoIcon,
   ContentCopy as ContentCopyIcon,
+  MonitorHeart as MonitorHeartIcon,
 } from '@mui/icons-material';
 import Link from 'next/link';
 import ProfileEditor from '../../../components/workspace/ProfileEditor';
@@ -710,6 +711,29 @@ function SettingsContent() {
           </ListItem>
         </List>
       </Paper>
+
+      {/* System Monitor */}
+      {isAdmin && (
+        <Paper sx={{ mb: 3 }}>
+          <Typography variant="h6" sx={{ px: 2, pt: 2, pb: 1 }} color="text.primary">
+            System Monitor
+          </Typography>
+          <Divider />
+          <List>
+            <ListItem disablePadding>
+              <ListItemButton component={Link} href="/workspace/settings/monitor">
+                <ListItemIcon>
+                  <MonitorHeartIcon />
+                </ListItemIcon>
+                <ListItemText
+                  primary="View System Monitor"
+                  secondary="Check host resources and application storage usage"
+                />
+              </ListItemButton>
+            </ListItem>
+          </List>
+        </Paper>
+      )}
 
       {/* Password */}
       <PasswordSection />

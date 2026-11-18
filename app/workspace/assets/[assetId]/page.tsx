@@ -21,6 +21,7 @@ import { Download, ContentCopy, Public, Lock } from '@mui/icons-material';
 import ProtectedRoute from '../../../../components/auth/ProtectedRoute';
 import WorkspaceLayout from '../../../../components/layout/WorkspaceLayout';
 import MarkdownEditor from '../../../../components/workspace/MarkdownEditor';
+import JsonEditor from '../../../../components/workspace/JsonEditor';
 import GlbViewer from '../../../../components/workspace/GlbViewer';
 import { SmartVideoPlayer } from '../../../../components/ui/SmartVideoPlayer';
 import { AudioPlayerThemed } from '../../../../components/ui/AudioPlayer';
@@ -46,8 +47,8 @@ function AssetViewerContent() {
   const [isShareLoading, setIsShareLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  // Markdown state
-  const [markdownContent, setMarkdownContent] = useState<string | null>(null);
+  // Text content state (markdown / json)
+  const [textContent, setTextContent] = useState<string | null>(null);
   const [loadingContent, setLoadingContent] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -58,7 +59,7 @@ function AssetViewerContent() {
 
     setLoading(true);
     setError(null);
-    setMarkdownContent(null);
+    setTextContent(null);
 
     assetService.getAsset(assetId)
       .then((response) => {
@@ -99,12 +100,15 @@ function AssetViewerContent() {
             });
         }
 
-        // Fetch content if markdown
-        if (response.is_markdown) {
+        // Fetch content for text-editable files (markdown, json)
+        const isJsonFile =
+          response.mime_type === 'application/json' ||
+          response.file_extension === 'json';
+        if (response.is_markdown || isJsonFile) {
           setLoadingContent(true);
           assetService.getContent(assetId)
             .then((content) => {
-              setMarkdownContent(content);
+              setTextContent(content);
               setLoadingContent(false);
             })
             .catch(() => {
@@ -126,7 +130,7 @@ function AssetViewerContent() {
     }
   }, [asset, siteName]);
 
-  const handleSaveMarkdown = useCallback(async (content: string) => {
+  const handleSaveText = useCallback(async (content: string) => {
     if (!assetId) return;
     await assetService.updateContent(assetId, content);
     setSuccessMessage('File saved');
@@ -238,6 +242,8 @@ function AssetViewerContent() {
   const isAudioAsset = asset?.mime_type?.startsWith('audio/');
   const isPdfAsset = asset?.mime_type === 'application/pdf';
   const isGlbAsset = asset?.mime_type === 'model/gltf-binary';
+  const isJsonAsset =
+    asset?.mime_type === 'application/json' || asset?.file_extension === 'json';
 
   // Left panel: file metadata + share
   const leftPanel = asset ? (
@@ -580,11 +586,28 @@ function AssetViewerContent() {
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
               <CircularProgress />
             </Box>
-          ) : markdownContent !== null ? (
+          ) : textContent !== null ? (
             <Box sx={{ flex: 1, minHeight: 0 }}>
               <MarkdownEditor
-                content={markdownContent}
-                onSave={handleSaveMarkdown}
+                content={textContent}
+                onSave={handleSaveText}
+              />
+            </Box>
+          ) : (
+            <Paper sx={{ p: 4, textAlign: 'center', minHeight: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Typography color="text.secondary">Failed to load content</Typography>
+            </Paper>
+          )
+        ) : isJsonAsset ? (
+          loadingContent ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
+              <CircularProgress />
+            </Box>
+          ) : textContent !== null ? (
+            <Box sx={{ flex: 1, minHeight: 0 }}>
+              <JsonEditor
+                content={textContent}
+                onSave={handleSaveText}
               />
             </Box>
           ) : (

@@ -30,6 +30,8 @@ import { getSubtypeLabel } from '../../../../lib/subtype-labels';
 import SharePanel from '../../../../components/workspace/SharePanel';
 import UploadProgressPanel, { UploadItem } from '../../../../components/workspace/UploadProgressPanel';
 
+const ROOT_FOLDER_ID = '00000000-0000-0000-0000-000000000001';
+
 interface BreadcrumbItem {
   label: string;
   href?: string;
@@ -515,9 +517,11 @@ function FolderExplorerContent() {
 
   // Ancestors are already scope-clamped by the API (editors don't see My Drive
   // when outside their grants). Home crumb always points at /workspace.
+  // Workspace is droppable to the root folder (My Drive) to restore
+  // drag-to-root via breadcrumbs.
   const breadcrumb: BreadcrumbItem[] = data
     ? [
-        { label: 'Workspace', href: '/workspace' },
+        { label: 'Workspace', href: '/workspace', folderId: ROOT_FOLDER_ID },
         ...ancestors.map((f) => ({
           label: f.name,
           href: `/workspace/folders/${f.id}`,
@@ -525,7 +529,7 @@ function FolderExplorerContent() {
         })),
         { label: data.folder.name },
       ]
-    : [{ label: 'Workspace', href: '/workspace' }];
+    : [{ label: 'Workspace', href: '/workspace', folderId: ROOT_FOLDER_ID }];
 
   // Breadcrumb drop handler
   const handleDropOnBreadcrumb = async (targetFolderId: string, event: React.DragEvent) => {
@@ -846,27 +850,46 @@ function FolderExplorerContent() {
         </Box>
       )}
 
-      {filteredItems.length === 0 && !isDragOver ? (
+      {filteredItems.length === 0 ? (
         <Box
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
           sx={{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
             py: 8,
+            minHeight: 200,
+            p: 5,
+            border: isDragOver ? '2px dashed' : '2px solid transparent',
+            borderColor: isDragOver ? 'primary.main' : 'transparent',
+            borderRadius: 2,
+            bgcolor: isDragOver ? 'action.hover' : 'background.paper',
             color: 'text.secondary',
             position: 'relative',
+            transition: 'all 0.2s ease',
           }}
         >
           <UploadSweepOverlay active={activeUploadCount > 0} />
-          <Typography variant="h6" sx={{ mb: 1 }}>
-            {activeFilter === 'all' ? 'This folder is empty' : 'No items match this filter'}
-          </Typography>
-          <Typography variant="body2">
-            {activeFilter === 'all'
-              ? 'Upload files, create folders, or add artifacts to get started.'
-              : 'Try selecting a different filter or add new items.'}
-          </Typography>
+          {isDragOver ? (
+            <Typography variant="h6" color="primary.main" sx={{ fontWeight: 500 }}>
+              Drop files here
+            </Typography>
+          ) : (
+            <>
+              <Typography variant="h6" sx={{ mb: 1 }}>
+                {activeFilter === 'all' ? 'This folder is empty' : 'No items match this filter'}
+              </Typography>
+              <Typography variant="body2">
+                {activeFilter === 'all'
+                  ? 'Upload files, create folders, or add artifacts to get started.'
+                  : 'Try selecting a different filter or add new items.'}
+              </Typography>
+            </>
+          )}
         </Box>
       ) : (
         <Box

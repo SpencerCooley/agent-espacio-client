@@ -14,6 +14,7 @@ declare module 'react-simple-code-editor' {
     insertSpaces?: boolean;
     ignoreTabKey?: boolean;
     textareaId?: string;
+    placeholder?: string;
   }
 
   const Editor: ComponentType<EditorProps>;

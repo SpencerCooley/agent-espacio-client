@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import {
+  Box,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -54,39 +55,39 @@ export default function CreateFolderDialog({ open, onClose, parentFolderId, onSu
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-      <DialogTitle>New Folder</DialogTitle>
-      <DialogContent>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
-          </Alert>
-        )}
-        <TextField
-          autoFocus
-          margin="dense"
-          label="Folder name"
-          fullWidth
-          {...register('name', {
-            required: 'Folder name is required',
-            maxLength: {
-              value: 255,
-              message: 'Folder name must be less than 255 characters',
-            },
-          })}
-          error={!!errors.name}
-          helperText={errors.name?.message}
-        />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={handleClose}>Cancel</Button>
-        <Button
-          onClick={handleSubmit(onSubmit)}
-          variant="contained"
-          disabled={isSubmitting}
-        >
-          Create
-        </Button>
-      </DialogActions>
+      <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
+        <DialogTitle>New Folder</DialogTitle>
+        <DialogContent>
+          {error && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {error}
+            </Alert>
+          )}
+          <TextField
+            autoFocus
+            margin="dense"
+            label="Folder name"
+            fullWidth
+            {...register('name', {
+              required: 'Folder name is required',
+              maxLength: {
+                value: 255,
+                message: 'Folder name must be less than 255 characters',
+              },
+            })}
+            error={!!errors.name}
+            helperText={errors.name?.message}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleClose} type="button">
+            Cancel
+          </Button>
+          <Button type="submit" variant="contained" disabled={isSubmitting}>
+            Create
+          </Button>
+        </DialogActions>
+      </Box>
     </Dialog>
   );
 }

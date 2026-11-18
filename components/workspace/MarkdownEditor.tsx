@@ -6,9 +6,9 @@ import {
   Paper,
   ToggleButtonGroup,
   ToggleButton,
-  TextField,
   CircularProgress,
 } from '@mui/material';
+import CodeEditor from './CodeEditor';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Table } from '@tiptap/extension-table';
@@ -112,8 +112,8 @@ export default function MarkdownEditor({ content: initialContent, onSave }: Mark
     setMode(newMode);
   };
 
-  const handleSourceChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setMarkdown(e.target.value);
+  const handleSourceChange = (value: string) => {
+    setMarkdown(value);
   };
 
   const handleSave = useCallback(async () => {
@@ -255,30 +255,11 @@ export default function MarkdownEditor({ content: initialContent, onSave }: Mark
             )}
           </Box>
         ) : (
-          <TextField
-            multiline
-            fullWidth
+          <CodeEditor
             value={markdown}
             onChange={handleSourceChange}
-            variant="standard"
-            sx={{
-              flex: 1,
-              '& .MuiInputBase-root': {
-                height: '100%',
-                alignItems: 'flex-start',
-                fontFamily: '"JetBrains Mono", "Fira Code", monospace',
-                fontSize: '0.85rem',
-                lineHeight: 1.6,
-                p: 2,
-              },
-              '& .MuiInputBase-input': {
-                height: '100% !important',
-                overflow: 'auto !important',
-              },
-              '& .MuiInput-underline:before, & .MuiInput-underline:after': {
-                display: 'none',
-              },
-            }}
+            language="markdown"
+            placeholder="Write markdown here..."
           />
         )}
       </Paper>
