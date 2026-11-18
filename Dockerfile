@@ -41,6 +41,10 @@ ENV NEXT_PUBLIC_SITE_DESCRIPTION=$NEXT_PUBLIC_SITE_DESCRIPTION
 ENV NEXT_PUBLIC_OG_IMAGE_URL=$NEXT_PUBLIC_OG_IMAGE_URL
 ENV NEXT_PUBLIC_FAVICON_URL=$NEXT_PUBLIC_FAVICON_URL
 
+# Keep production builds within the memory budget of small VPS hosts.
+ENV NODE_OPTIONS=--max-old-space-size=1024
+ENV NEXT_TELEMETRY_DISABLED=1
+
 # Next's build cache persists between builds — incremental builds are
 # dramatically faster (only changed pages recompile).
 RUN --mount=type=cache,target=/app/.next/cache npm run build
