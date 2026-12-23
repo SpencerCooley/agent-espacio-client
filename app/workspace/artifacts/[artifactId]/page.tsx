@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, ReactNode } from 'react';
 import { useParams } from 'next/navigation';
 import {
   Box,
@@ -15,6 +15,7 @@ import WorkspaceLayout from '../../../../components/layout/WorkspaceLayout';
 import { artifactService, Artifact } from '../../../../services/artifacts';
 import { folderService } from '../../../../services/folders';
 import { useShareContext } from '../../../../context/ShareContext';
+import { useLiveArtifact } from '../../../../hooks/useLiveArtifact';
 import dynamic from 'next/dynamic';
 
 const NoteEditor = dynamic(() => import('../../../../components/workspace/NoteEditor'), { ssr: false });
@@ -30,162 +31,111 @@ function ArtifactViewerContent() {
   const artifactId = params.artifactId as string;
   const { setShareTarget } = useShareContext();
 
-  const [artifact, setArtifact] = useState<Artifact | null>(null);
+  const { artifact, loading, error, deleted, lastUpdate, markSaved } = useLiveArtifact(artifactId);
+
   const [ancestors, setAncestors] = useState<{ id: string; name: string; is_public: boolean }[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isShareLoading, setIsShareLoading] = useState(false);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
+  const [updatePulse, setUpdatePulse] = useState(false);
 
   const siteName = process.env.NEXT_PUBLIC_SITE_NAME || 'Agent Espacio';
 
+  // Standard feedback for external updates (source of truth changed elsewhere)
   useEffect(() => {
-    if (!artifactId) return;
+    if (!lastUpdate) return;
+    const actor = lastUpdate.actor;
+    let message = 'Updated externally';
+    if (actor?.type === 'agent') {
+      message = 'Updated by agent';
+    } else if (actor?.name) {
+      message = `Updated by ${actor.name}`;
+    }
+    setSnackbarMessage(message);
+    setUpdatePulse(true);
+    const timer = setTimeout(() => setUpdatePulse(false), 1200);
+    return () => clearTimeout(timer);
+  }, [lastUpdate]);
 
-    setLoading(true);
-    setError(null);
+  useEffect(() => {
+    setActionError(null);
+  }, [artifactId]);
 
-    artifactService.getArtifact(artifactId)
-      .then((response) => {
-        // Embed-read allows GET for composer references, but the workspace
-        // artifact page requires strict folder scope.
-        if (response.in_scope === false) {
-          setError('You do not have access to this artifact');
-          setArtifact(null);
-          setLoading(false);
-          return;
-        }
-
-        setArtifact(response);
-        if (response.folder_id) {
-          folderService.getFolderAncestors(response.folder_id)
-            .then((res) => {
-              const chain = res.ancestors
-                .filter((f) => !f.is_root)
-                .map((f) => ({
-                  id: f.id,
-                  name: f.name,
-                  is_public: f.is_public,
-                }));
-              setAncestors(chain);
-
-              // Check if any ancestor is public (inherited)
-              const hasPublicParent = chain.some((f) => f.is_public);
-              const isPublic = response.is_public || hasPublicParent;
-
-              setShareTarget({
-                id: response.id,
-                type: 'artifact',
-                name: response.name,
-                isPublic: isPublic,
-                publicMagicId: response.public_magic_id,
-                isInherited: hasPublicParent,
-                isLoading: false,
-                onToggle: async () => {
-                  if (hasPublicParent) return;
-                  setIsShareLoading(true);
-                  try {
-                    const updated = await artifactService.shareArtifact(artifactId);
-                    setArtifact((prev) => (prev ? { ...prev, is_public: updated.is_public, public_magic_id: updated.public_magic_id } : null));
-                    setShareTarget((prev) => (prev ? {
-                      ...prev,
-                      isPublic: updated.is_public,
-                      publicMagicId: updated.public_magic_id,
-                    } : null));
-                    setSuccessMessage(
-                      updated.is_public
-                        ? 'Artifact is now publicly shared'
-                        : 'Artifact is now private'
-                    );
-                  } catch (err: unknown) {
-                    const message = err instanceof Error ? err.message : 'Failed to toggle sharing';
-                    setError(message);
-                  } finally {
-                    setIsShareLoading(false);
-                  }
-                },
-              });
-            })
-            .catch(() => {
-              setAncestors([]);
-              setShareTarget({
-                id: response.id,
-                type: 'artifact',
-                name: response.name,
-                isPublic: response.is_public,
-                publicMagicId: response.public_magic_id,
-                isInherited: false,
-                isLoading: false,
-                onToggle: async () => {
-                  setIsShareLoading(true);
-                  try {
-                    const updated = await artifactService.shareArtifact(artifactId);
-                    setArtifact((prev) => (prev ? { ...prev, is_public: updated.is_public, public_magic_id: updated.public_magic_id } : null));
-                    setShareTarget((prev) => (prev ? {
-                      ...prev,
-                      isPublic: updated.is_public,
-                      publicMagicId: updated.public_magic_id,
-                    } : null));
-                    setSuccessMessage(
-                      updated.is_public
-                        ? 'Artifact is now publicly shared'
-                        : 'Artifact is now private'
-                    );
-                  } catch (err: unknown) {
-                    const message = err instanceof Error ? err.message : 'Failed to toggle sharing';
-                    setError(message);
-                  } finally {
-                    setIsShareLoading(false);
-                  }
-                },
-              });
-            });
-        } else {
-          // Root folder - no ancestors
-          setShareTarget({
-            id: response.id,
-            type: 'artifact',
-            name: response.name,
-            isPublic: response.is_public,
-            publicMagicId: response.public_magic_id,
-            isInherited: false,
-            isLoading: false,
-            onToggle: async () => {
-              setIsShareLoading(true);
-              try {
-                const updated = await artifactService.shareArtifact(artifactId);
-                setArtifact((prev) => (prev ? { ...prev, is_public: updated.is_public, public_magic_id: updated.public_magic_id } : null));
-                setShareTarget((prev) => (prev ? {
-                  ...prev,
-                  isPublic: updated.is_public,
-                  publicMagicId: updated.public_magic_id,
-                } : null));
-                setSuccessMessage(
-                  updated.is_public
-                    ? 'Artifact is now publicly shared'
-                    : 'Artifact is now private'
-                );
-              } catch (err: unknown) {
-                const message = err instanceof Error ? err.message : 'Failed to toggle sharing';
-                setError(message);
-              } finally {
-                setIsShareLoading(false);
-              }
-            },
-          });
-        }
-        setLoading(false);
+  // Ancestors for breadcrumb + inherited public sharing
+  useEffect(() => {
+    if (!artifact?.folder_id) {
+      setAncestors([]);
+      return;
+    }
+    let cancelled = false;
+    folderService.getFolderAncestors(artifact.folder_id)
+      .then((res) => {
+        if (cancelled) return;
+        setAncestors(
+          res.ancestors
+            .filter((f) => !f.is_root)
+            .map((f) => ({ id: f.id, name: f.name, is_public: f.is_public }))
+        );
       })
-      .catch((err) => {
-        setError(err.message || 'Failed to load artifact');
-        setLoading(false);
+      .catch(() => {
+        if (!cancelled) setAncestors([]);
       });
-
     return () => {
-      // Clear share target when leaving the page
+      cancelled = true;
+    };
+  }, [artifact?.id, artifact?.folder_id]);
+
+  const shareArtifactId = artifact?.id;
+  const shareName = artifact?.name;
+  const shareIsPublic = artifact?.is_public;
+  const shareMagicId = artifact?.public_magic_id;
+  const hasPublicParent = ancestors.some((f) => f.is_public);
+
+  // Keep the shared header's share target in sync with the live artifact
+  useEffect(() => {
+    if (!shareArtifactId) {
+      setShareTarget(null);
+      return;
+    }
+    setShareTarget({
+      id: shareArtifactId,
+      type: 'artifact',
+      name: shareName || '',
+      isPublic: !!shareIsPublic || hasPublicParent,
+      publicMagicId: shareMagicId ?? null,
+      isInherited: hasPublicParent,
+      isLoading: false,
+      onToggle: async () => {
+        if (hasPublicParent) return;
+        setActionError(null);
+        try {
+          const updated = await artifactService.shareArtifact(shareArtifactId);
+          markSaved(updated);
+          setSnackbarMessage(
+            updated.is_public
+              ? 'Artifact is now publicly shared'
+              : 'Artifact is now private'
+          );
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : 'Failed to toggle sharing';
+          setActionError(message);
+        }
+      },
+    });
+  }, [
+    shareArtifactId,
+    shareName,
+    shareIsPublic,
+    shareMagicId,
+    hasPublicParent,
+    markSaved,
+    setShareTarget,
+  ]);
+
+  useEffect(() => {
+    return () => {
       setShareTarget(null);
     };
-  }, [artifactId, setShareTarget]);
+  }, [setShareTarget]);
 
   useEffect(() => {
     if (artifact) {
@@ -216,119 +166,48 @@ function ArtifactViewerContent() {
     );
   }
 
-  if (error || !artifact) {
+  const displayError = deleted
+    ? 'This artifact was deleted'
+    : error || actionError || (!artifact ? 'Artifact not found' : null);
+
+  if (displayError || !artifact) {
     return (
       <WorkspaceLayout breadcrumb={breadcrumb}>
-        <Alert severity="error" sx={{ mt: 2 }}>
-          {error || 'Artifact not found'}
+        <Alert severity={deleted ? 'warning' : 'error'} sx={{ mt: 2 }}>
+          {displayError || 'Artifact not found'}
         </Alert>
       </WorkspaceLayout>
     );
   }
 
+  let editorNode: ReactNode;
+  let leftPanel: ReactNode | undefined;
+
   if (artifact.type === 'note') {
-    return (
-      <WorkspaceLayout breadcrumb={breadcrumb}>
-        <NoteEditor artifact={artifact} />
-        <Snackbar
-          open={!!successMessage}
-          autoHideDuration={3000}
-          onClose={() => setSuccessMessage(null)}
-          message={successMessage}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        />
-      </WorkspaceLayout>
+    editorNode = <NoteEditor artifact={artifact} />;
+  } else if (artifact.type === 'workflow') {
+    editorNode = <WorkflowEditor artifact={artifact} />;
+  } else if (artifact.type === 'map') {
+    editorNode = <MapEditor artifact={artifact} onSaved={markSaved} />;
+  } else if (artifact.type === 'gallery') {
+    editorNode = <GalleryEditor artifact={artifact} />;
+  } else if (artifact.type === 'composer') {
+    leftPanel = (
+      <ComposerMetaPanel
+        artifact={artifact}
+        onArtifactUpdate={(updated: Artifact) => markSaved(updated)}
+      />
     );
-  }
-
-  if (artifact.type === 'workflow') {
-    return (
-      <WorkspaceLayout breadcrumb={breadcrumb}>
-        <WorkflowEditor artifact={artifact} />
-        <Snackbar
-          open={!!successMessage}
-          autoHideDuration={3000}
-          onClose={() => setSuccessMessage(null)}
-          message={successMessage}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        />
-      </WorkspaceLayout>
+    editorNode = (
+      <ComposerEditor
+        artifact={artifact}
+        onArtifactUpdate={(updated: Artifact) => markSaved(updated)}
+      />
     );
-  }
-
-  if (artifact.type === 'map') {
-    return (
-      <WorkspaceLayout breadcrumb={breadcrumb}>
-        <MapEditor artifact={artifact} />
-        <Snackbar
-          open={!!successMessage}
-          autoHideDuration={3000}
-          onClose={() => setSuccessMessage(null)}
-          message={successMessage}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        />
-      </WorkspaceLayout>
-    );
-  }
-
-  if (artifact.type === 'gallery') {
-    return (
-      <WorkspaceLayout breadcrumb={breadcrumb}>
-        <GalleryEditor artifact={artifact} />
-        <Snackbar
-          open={!!successMessage}
-          autoHideDuration={3000}
-          onClose={() => setSuccessMessage(null)}
-          message={successMessage}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        />
-      </WorkspaceLayout>
-    );
-  }
-
-  if (artifact.type === 'composer') {
-    return (
-      <WorkspaceLayout
-        breadcrumb={breadcrumb}
-        leftPanel={
-          <ComposerMetaPanel
-            artifact={artifact}
-            onArtifactUpdate={(updated) => setArtifact(updated)}
-          />
-        }
-      >
-        <ComposerEditor
-          artifact={artifact}
-          onArtifactUpdate={(updated) => setArtifact(updated)}
-        />
-        <Snackbar
-          open={!!successMessage}
-          autoHideDuration={3000}
-          onClose={() => setSuccessMessage(null)}
-          message={successMessage}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        />
-      </WorkspaceLayout>
-    );
-  }
-
-  if (artifact.type === 'repo') {
-    return (
-      <WorkspaceLayout breadcrumb={breadcrumb}>
-        <RepoViewer artifact={artifact} />
-        <Snackbar
-          open={!!successMessage}
-          autoHideDuration={3000}
-          onClose={() => setSuccessMessage(null)}
-          message={successMessage}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        />
-      </WorkspaceLayout>
-    );
-  }
-
-  return (
-    <WorkspaceLayout breadcrumb={breadcrumb}>
+  } else if (artifact.type === 'repo') {
+    editorNode = <RepoViewer artifact={artifact} />;
+  } else {
+    editorNode = (
       <Box>
         <Typography variant="h5" sx={{ fontWeight: 600, mb: 2 }}>
           {artifact.name}
@@ -342,11 +221,27 @@ function ArtifactViewerContent() {
           </Typography>
         </Paper>
       </Box>
+    );
+  }
+
+  return (
+    <WorkspaceLayout breadcrumb={breadcrumb} leftPanel={leftPanel}>
+      <Box
+        sx={{
+          height: '100%',
+          borderRadius: 1,
+          outline: '2px solid',
+          outlineColor: updatePulse ? 'primary.main' : 'transparent',
+          transition: 'outline-color 0.5s ease',
+        }}
+      >
+        {editorNode}
+      </Box>
       <Snackbar
-        open={!!successMessage}
+        open={!!snackbarMessage}
         autoHideDuration={3000}
-        onClose={() => setSuccessMessage(null)}
-        message={successMessage}
+        onClose={() => setSnackbarMessage(null)}
+        message={snackbarMessage}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       />
     </WorkspaceLayout>

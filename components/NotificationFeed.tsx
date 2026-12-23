@@ -31,8 +31,6 @@ function formatEventMessage(event: any): string | null {
       return `New artifact created: "${name}"`;
     case 'artifact.deleted':
       return `Artifact deleted: "${name}"`;
-    case 'artifact.updated':
-      return `Artifact updated: "${name}"`;
     default:
       return null;
   }

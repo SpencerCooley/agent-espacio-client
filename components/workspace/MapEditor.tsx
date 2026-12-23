@@ -26,9 +26,12 @@ import MapSettingsDialog from './MapSettingsDialog';
 import MapGeometryPanel from './MapGeometryPanel';
 import AssociationExplorer from './AssociationExplorer';
 import { artifactService, Artifact } from '../../services/artifacts';
+import { useArtifactEditorSync } from '../../hooks/useArtifactEditorSync';
+import { canonicalJSON } from '../../lib/canonical-json';
 
 interface MapEditorProps {
   artifact: Artifact;
+  onSaved?: (updated: Artifact) => void;
 }
 
 const CARTO_VOYAGER_URL = 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
@@ -114,7 +117,7 @@ function getFeatureStrokeWidth(feature: any): number {
   return feature?.properties?.style?.strokeWidth ?? 2;
 }
 
-export default function MapEditor({ artifact }: MapEditorProps) {
+export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -127,9 +130,15 @@ export default function MapEditor({ artifact }: MapEditorProps) {
   const descriptionSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [saving, setSaving] = useState(false);
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastSavedViewport = useRef<string>('');
-  const lastSavedStyle = useRef<string>('');
-  const lastSavedGeoJSON = useRef<string>('');
+  const suppressAutoSaveRef = useRef(false);
+  const onSavedRef = useRef<((updated: Artifact) => void) | undefined>(onSaved);
+  onSavedRef.current = onSaved;
+  const initialContent = artifact.content as any;
+  const lastSavedViewport = useRef<string>(initialContent?.viewport ? canonicalJSON(initialContent.viewport) : '');
+  const lastSavedStyle = useRef<string>(initialContent?.style || 'carto-voyager');
+  const lastSavedGeoJSON = useRef<string>(
+    canonicalJSON(initialContent?.geojson || { type: 'FeatureCollection', features: [] })
+  );
   const saveRef = useRef<(viewport: any, style?: string, geojson?: any) => Promise<void>>(null!);
   const [showSettingsDialog, setShowSettingsDialog] = useState(false);
   const [showAssociationExplorer, setShowAssociationExplorer] = useState(false);
@@ -206,10 +215,10 @@ export default function MapEditor({ artifact }: MapEditorProps) {
   useEffect(() => { currentLineIdRef.current = currentLineId; }, [currentLineId]);
 
   const handleSave = useCallback(async (newViewport: any, newStyle?: string, newGeoJSON?: any) => {
-    const viewportStr = JSON.stringify(newViewport);
+    const viewportStr = canonicalJSON(newViewport);
     const styleToSave = newStyle || style;
     const geoJSONToSave = newGeoJSON !== undefined ? newGeoJSON : geoJSON;
-    const geoJSONStr = JSON.stringify(geoJSONToSave);
+    const geoJSONStr = canonicalJSON(geoJSONToSave);
 
     const styleChanged = styleToSave !== lastSavedStyle.current;
     const viewportChanged = viewportStr !== lastSavedViewport.current;
@@ -226,10 +235,11 @@ export default function MapEditor({ artifact }: MapEditorProps) {
 
     setSaving(true);
     try {
-      await artifactService.updateArtifact(artifact.id, { content: newContent });
+      const updated = await artifactService.updateArtifact(artifact.id, { content: newContent });
       if (viewportChanged) lastSavedViewport.current = viewportStr;
       if (styleChanged) lastSavedStyle.current = styleToSave;
       if (geoJSONChanged) lastSavedGeoJSON.current = geoJSONStr;
+      onSavedRef.current?.(updated);
     } catch (err: any) {
       console.error('Failed to save map:', err);
     } finally {
@@ -245,7 +255,10 @@ export default function MapEditor({ artifact }: MapEditorProps) {
     nameSaveTimer.current = setTimeout(() => {
       if (newName !== lastSavedName.current) {
         artifactService.updateArtifact(artifact.id, { name: newName })
-          .then(() => { lastSavedName.current = newName; })
+          .then((updated) => {
+            lastSavedName.current = newName;
+            onSavedRef.current?.(updated);
+          })
           .catch((err) => console.error('Failed to save name:', err));
       }
     }, 1500);
@@ -255,7 +268,10 @@ export default function MapEditor({ artifact }: MapEditorProps) {
     if (nameSaveTimer.current) clearTimeout(nameSaveTimer.current);
     if (name !== lastSavedName.current) {
       artifactService.updateArtifact(artifact.id, { name })
-        .then(() => { lastSavedName.current = name; })
+        .then((updated) => {
+          lastSavedName.current = name;
+          onSavedRef.current?.(updated);
+        })
         .catch((err) => console.error('Failed to save name:', err));
     }
   };
@@ -266,7 +282,10 @@ export default function MapEditor({ artifact }: MapEditorProps) {
     descriptionSaveTimer.current = setTimeout(() => {
       if (newDescription !== lastSavedDescription.current) {
         artifactService.updateArtifact(artifact.id, { description: newDescription })
-          .then(() => { lastSavedDescription.current = newDescription; })
+          .then((updated) => {
+            lastSavedDescription.current = newDescription;
+            onSavedRef.current?.(updated);
+          })
           .catch((err) => console.error('Failed to save description:', err));
       }
     }, 1500);
@@ -276,12 +295,15 @@ export default function MapEditor({ artifact }: MapEditorProps) {
     if (descriptionSaveTimer.current) clearTimeout(descriptionSaveTimer.current);
     if (description !== lastSavedDescription.current) {
       artifactService.updateArtifact(artifact.id, { description })
-        .then(() => { lastSavedDescription.current = description; })
+        .then((updated) => {
+          lastSavedDescription.current = description;
+          onSavedRef.current?.(updated);
+        })
         .catch((err) => console.error('Failed to save description:', err));
     }
   };
 
-  const handleStyleChange = (newStyle: string) => {
+  const applyStyleToMap = (newStyle: string) => {
     setStyle(newStyle);
     const map = mapRef.current;
     if (!map) return;
@@ -307,6 +329,21 @@ export default function MapEditor({ artifact }: MapEditorProps) {
       map.setBearing(currentBearing);
     });
     map.setStyle(getStyleUrl(newStyle));
+  };
+
+  const handleStyleChange = (newStyle: string) => {
+    const map = mapRef.current;
+    if (!map) {
+      setStyle(newStyle);
+      return;
+    }
+
+    const currentCenter = map.getCenter();
+    const currentZoom = map.getZoom();
+    const currentPitch = map.getPitch();
+    const currentBearing = map.getBearing();
+
+    applyStyleToMap(newStyle);
 
     const bounds = map.getBounds();
     const newViewport = {
@@ -328,6 +365,87 @@ export default function MapEditor({ artifact }: MapEditorProps) {
       saveRef.current(newViewport, newStyle);
     }, 1500);
   };
+
+  const applyRemoteArtifact = (next: Artifact) => {
+    const nextContent = (next.content as any) || {};
+
+    if (next.name !== lastSavedName.current) {
+      lastSavedName.current = next.name;
+      if (nameSaveTimer.current) {
+        clearTimeout(nameSaveTimer.current);
+        nameSaveTimer.current = null;
+      }
+      setName(next.name);
+    }
+
+    const nextDescription = next.description || '';
+    if (nextDescription !== lastSavedDescription.current) {
+      lastSavedDescription.current = nextDescription;
+      if (descriptionSaveTimer.current) {
+        clearTimeout(descriptionSaveTimer.current);
+        descriptionSaveTimer.current = null;
+      }
+      setDescription(nextDescription);
+    }
+
+    const nextGeoJSON = nextContent.geojson || { type: 'FeatureCollection', features: [] };
+    const nextGeoJSONStr = canonicalJSON(nextGeoJSON);
+    if (nextGeoJSONStr !== lastSavedGeoJSON.current) {
+      lastSavedGeoJSON.current = nextGeoJSONStr;
+      if (autoSaveTimer.current) {
+        clearTimeout(autoSaveTimer.current);
+        autoSaveTimer.current = null;
+      }
+      geoJSONRef.current = nextGeoJSON;
+      setGeoJSON(nextGeoJSON);
+      const ids = new Set((nextGeoJSON.features || []).map((f: any) => f.id));
+      if (selectedFeatureIdRef.current && !ids.has(selectedFeatureIdRef.current)) {
+        handleSelectFeature(null);
+      }
+    }
+
+    const nextStyle = nextContent.style || 'carto-voyager';
+    if (nextStyle !== lastSavedStyle.current) {
+      lastSavedStyle.current = nextStyle;
+      if (autoSaveTimer.current) {
+        clearTimeout(autoSaveTimer.current);
+        autoSaveTimer.current = null;
+      }
+      applyStyleToMap(nextStyle);
+    }
+
+    const nextViewport = nextContent.viewport;
+    if (nextViewport) {
+      const nextViewportStr = canonicalJSON(nextViewport);
+      if (nextViewportStr !== lastSavedViewport.current) {
+        lastSavedViewport.current = nextViewportStr;
+        if (autoSaveTimer.current) {
+          clearTimeout(autoSaveTimer.current);
+          autoSaveTimer.current = null;
+        }
+        setCurrentViewport({
+          latitude: nextViewport.latitude,
+          longitude: nextViewport.longitude,
+          zoom: nextViewport.zoom,
+          pitch: nextViewport.pitch ?? 0,
+          bearing: nextViewport.bearing ?? 0,
+        });
+        const map = mapRef.current;
+        if (map) {
+          suppressAutoSaveRef.current = true;
+          map.jumpTo({
+            center: [nextViewport.longitude, nextViewport.latitude],
+            zoom: nextViewport.zoom,
+            pitch: nextViewport.pitch ?? 0,
+            bearing: nextViewport.bearing ?? 0,
+          });
+          suppressAutoSaveRef.current = false;
+        }
+      }
+    }
+  };
+
+  useArtifactEditorSync({ artifact, applyRemote: applyRemoteArtifact });
 
   const addGeoJSONLayers = useCallback((map: maplibregl.Map) => {
     if (map.getSource('geojson-features')) {
@@ -1592,6 +1710,8 @@ export default function MapEditor({ artifact }: MapEditorProps) {
         bearing,
       });
 
+      if (suppressAutoSaveRef.current) return;
+
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
       autoSaveTimer.current = setTimeout(() => {
         saveRef.current(newViewport);
@@ -1606,9 +1726,9 @@ export default function MapEditor({ artifact }: MapEditorProps) {
       bearing: initialViewport.bearing,
     });
 
-    lastSavedViewport.current = JSON.stringify(initialViewport);
+    lastSavedViewport.current = canonicalJSON(initialViewport);
     lastSavedStyle.current = style;
-    lastSavedGeoJSON.current = JSON.stringify(geoJSON);
+    lastSavedGeoJSON.current = canonicalJSON(geoJSON);
 
     return () => {
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
