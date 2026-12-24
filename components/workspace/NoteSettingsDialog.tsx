@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -12,7 +12,7 @@ import {
   Box,
   Divider,
 } from '@mui/material';
-import { artifactService } from '../../services/artifacts';
+import { artifactService, Artifact } from '../../services/artifacts';
 import CoverImagePicker from './CoverImagePicker';
 
 interface NoteSettingsDialogProps {
@@ -25,6 +25,7 @@ interface NoteSettingsDialogProps {
     meta?: Record<string, unknown> | null;
     folder_id?: string;
   };
+  onSaved?: (updated: Artifact) => void;
 }
 
 /**
@@ -35,24 +36,36 @@ export default function NoteSettingsDialog({
   open,
   onClose,
   artifact,
+  onSaved,
 }: NoteSettingsDialogProps) {
   const [description, setDescription] = useState(artifact.description || '');
   const [descriptionSaving, setDescriptionSaving] = useState(false);
+  const lastSavedDescriptionRef = useRef(artifact.description || '');
+
+  useEffect(() => {
+    const incoming = artifact.description || '';
+    if (incoming !== lastSavedDescriptionRef.current) {
+      lastSavedDescriptionRef.current = incoming;
+      setDescription(incoming);
+    }
+  }, [artifact.description]);
 
   const handleDescriptionSave = useCallback(async () => {
     const trimmed = description.trim();
     if (trimmed === (artifact.description || '')) return;
     setDescriptionSaving(true);
     try {
-      await artifactService.updateArtifact(artifact.id, {
+      const updated = await artifactService.updateArtifact(artifact.id, {
         description: trimmed || undefined,
       });
+      lastSavedDescriptionRef.current = updated.description || '';
+      onSaved?.(updated);
     } catch (err) {
       console.error('Failed to save description', err);
     } finally {
       setDescriptionSaving(false);
     }
-  }, [artifact.id, artifact.description, description]);
+  }, [artifact.id, artifact.description, description, onSaved]);
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
@@ -81,7 +94,7 @@ export default function NoteSettingsDialog({
 
         <Divider sx={{ mb: 2 }} />
 
-        <CoverImagePicker artifact={artifact} />
+        <CoverImagePicker artifact={artifact} onSaved={onSaved} />
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Close</Button>

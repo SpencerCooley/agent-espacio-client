@@ -184,7 +184,7 @@ function ArtifactViewerContent() {
   let leftPanel: ReactNode | undefined;
 
   if (artifact.type === 'note') {
-    editorNode = <NoteEditor artifact={artifact} />;
+    editorNode = <NoteEditor artifact={artifact} onSaved={markSaved} />;
   } else if (artifact.type === 'workflow') {
     editorNode = <WorkflowEditor artifact={artifact} />;
   } else if (artifact.type === 'map') {

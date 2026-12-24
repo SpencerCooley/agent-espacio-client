@@ -15,7 +15,7 @@ import {
   CloudUpload as UploadIcon,
   Close as CloseIcon,
 } from '@mui/icons-material';
-import { artifactService } from '../../services/artifacts';
+import { artifactService, Artifact } from '../../services/artifacts';
 import { Asset, assetService } from '../../services/assets';
 import { folderService } from '../../services/folders';
 import { useSignedAssetUrl } from '../../hooks/useSignedAssetUrl';
@@ -29,6 +29,8 @@ interface CoverImagePickerProps {
   };
   /** Called after a successful save with the new cover asset id (or null). */
   onChange?: (assetId: string | null) => void;
+  /** Called with the updated artifact after a successful save. */
+  onSaved?: (updated: Artifact) => void;
 }
 
 /**
@@ -39,7 +41,7 @@ interface CoverImagePickerProps {
  * Supports picking an existing image asset (search), uploading a new one
  * (button or drag-drop), and removing the current cover.
  */
-export default function CoverImagePicker({ artifact, onChange }: CoverImagePickerProps) {
+export default function CoverImagePicker({ artifact, onChange, onSaved }: CoverImagePickerProps) {
   const [coverAssetId, setCoverAssetId] = useState<string | null>(
     typeof artifact.meta?.cover_asset_id === 'string' ? artifact.meta.cover_asset_id : null
   );
@@ -55,6 +57,16 @@ export default function CoverImagePicker({ artifact, onChange }: CoverImagePicke
   // Track the latest meta we've written so consecutive saves merge instead of
   // clobbering keys written by other editors.
   const metaRef = useRef<Record<string, unknown>>(artifact.meta || {});
+
+  // Keep local cover state in sync with live artifact updates
+  const incomingCoverAssetId =
+    typeof artifact.meta?.cover_asset_id === 'string' ? artifact.meta.cover_asset_id : null;
+  useEffect(() => {
+    setCoverAssetId(incomingCoverAssetId);
+  }, [incomingCoverAssetId]);
+  useEffect(() => {
+    metaRef.current = artifact.meta || {};
+  }, [artifact.meta]);
 
   // Load the currently selected cover asset so it can display in the picker
   useEffect(() => {
@@ -133,13 +145,14 @@ export default function CoverImagePicker({ artifact, onChange }: CoverImagePicke
     setCoverAssetId(assetId);
     const nextMeta = { ...metaRef.current, cover_asset_id: assetId };
     try {
-      await artifactService.updateArtifact(artifact.id, { meta: nextMeta });
-      metaRef.current = nextMeta;
+      const updated = await artifactService.updateArtifact(artifact.id, { meta: nextMeta });
+      metaRef.current = (updated.meta as Record<string, unknown>) || nextMeta;
       onChange?.(assetId);
+      onSaved?.(updated);
     } catch (err) {
       console.error('Failed to save cover asset', err);
     }
-  }, [artifact.id, onChange]);
+  }, [artifact.id, onChange, onSaved]);
 
   const handleCoverSelect = useCallback((asset: Asset | null) => {
     saveCoverAssetId(asset ? asset.id : null);

@@ -63,6 +63,9 @@ import { artifactService, Artifact } from '../../services/artifacts';
 import { assetService, getAssetDownloadUrl } from '../../services/assets';
 import AssetImageNodeView from './AssetImageNodeView';
 import NoteSettingsDialog from './NoteSettingsDialog';
+import { useArtifactEditorSync } from '../../hooks/useArtifactEditorSync';
+import { canonicalJSON } from '../../lib/canonical-json';
+import { extractLinkedAssetIds, normalizeNoteDoc } from '../../lib/note-content';
 
 const TEXT_COLORS = [
   { label: 'Black', value: '#000000' },
@@ -85,36 +88,20 @@ const HIGHLIGHT_COLORS = [
 
 interface NoteEditorProps {
   artifact: Artifact;
+  onSaved?: (updated: Artifact) => void;
 }
 
-function extractLinkedAssetIds(content: Record<string, unknown>): string[] {
-  const ids: string[] = [];
-  const docContent = (content as any)?.content;
-  if (!Array.isArray(docContent)) return ids;
-
-  const walk = (nodes: any[]) => {
-    for (const node of nodes) {
-      if (node.type === 'image' && node.attrs?.['data-asset-id']) {
-        const id = node.attrs['data-asset-id'];
-        if (!ids.includes(id)) ids.push(id);
-      }
-      if (Array.isArray(node.content)) {
-        walk(node.content);
-      }
-    }
-  };
-
-  walk(docContent);
-  return ids;
-}
-
-export default function NoteEditor({ artifact }: NoteEditorProps) {
+export default function NoteEditor({ artifact, onSaved }: NoteEditorProps) {
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState(artifact.name);
   const lastSavedName = useRef(artifact.name);
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nameSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastSavedContent = useRef<string>('');
+  const onSavedRef = useRef<((updated: Artifact) => void) | undefined>(onSaved);
+  onSavedRef.current = onSaved;
+  const initialDoc = normalizeNoteDoc(artifact.content);
+  const lastServerDocRef = useRef<string>(canonicalJSON(initialDoc));
+  const lastLocalDocRef = useRef<string>('');
   const [heading, setHeading] = useState('0');
   const [colorAnchor, setColorAnchor] = useState<null | HTMLElement>(null);
   const [highlightAnchor, setHighlightAnchor] = useState<null | HTMLElement>(null);
@@ -130,16 +117,18 @@ export default function NoteEditor({ artifact }: NoteEditorProps) {
 
   const handleSave = useCallback(
     async (json: Record<string, unknown>) => {
-      const jsonStr = JSON.stringify(json);
-      if (jsonStr === lastSavedContent.current) return;
+      const localDocStr = canonicalJSON(json);
+      if (localDocStr === lastLocalDocRef.current) return;
 
       const linked_asset_ids = extractLinkedAssetIds(json);
       const content = { ...json, linked_asset_ids };
 
       setSaving(true);
       try {
-        await artifactService.updateArtifact(artifact.id, { content });
-        lastSavedContent.current = jsonStr;
+        const updated = await artifactService.updateArtifact(artifact.id, { content });
+        lastLocalDocRef.current = localDocStr;
+        lastServerDocRef.current = canonicalJSON(normalizeNoteDoc(updated.content));
+        onSavedRef.current?.(updated);
       } catch (err: any) {
         console.error('Failed to save note:', err);
       } finally {
@@ -155,7 +144,10 @@ export default function NoteEditor({ artifact }: NoteEditorProps) {
     nameSaveTimer.current = setTimeout(() => {
       if (newName !== lastSavedName.current) {
         artifactService.updateArtifact(artifact.id, { name: newName })
-          .then(() => { lastSavedName.current = newName; })
+          .then((updated) => {
+            lastSavedName.current = newName;
+            onSavedRef.current?.(updated);
+          })
           .catch((err) => console.error('Failed to save name:', err));
       }
     }, 1500);
@@ -165,7 +157,10 @@ export default function NoteEditor({ artifact }: NoteEditorProps) {
     if (nameSaveTimer.current) clearTimeout(nameSaveTimer.current);
     if (name !== lastSavedName.current) {
       artifactService.updateArtifact(artifact.id, { name })
-        .then(() => { lastSavedName.current = name; })
+        .then((updated) => {
+          lastSavedName.current = name;
+          onSavedRef.current?.(updated);
+        })
         .catch((err) => console.error('Failed to save name:', err));
     }
   };
@@ -230,13 +225,10 @@ export default function NoteEditor({ artifact }: NoteEditorProps) {
     },
     content: {},
     onCreate: ({ editor: ed }) => {
-      const content = artifact.content;
-      if (content && typeof content === 'object') {
-        const doc = { ...content } as any;
-        delete doc.linked_asset_ids;
-        ed.commands.setContent(doc);
-        lastSavedContent.current = JSON.stringify(doc);
-      }
+      const doc = normalizeNoteDoc(artifact.content);
+      ed.commands.setContent(doc, { emitUpdate: false });
+      lastServerDocRef.current = canonicalJSON(doc);
+      lastLocalDocRef.current = canonicalJSON(ed.getJSON());
     },
     onUpdate: ({ editor: ed }) => {
       if (autoSaveTimer.current) {
@@ -269,6 +261,34 @@ export default function NoteEditor({ artifact }: NoteEditorProps) {
       }
     },
   });
+
+  const applyRemoteArtifact = (next: Artifact) => {
+    if (next.name !== lastSavedName.current) {
+      lastSavedName.current = next.name;
+      if (nameSaveTimer.current) {
+        clearTimeout(nameSaveTimer.current);
+        nameSaveTimer.current = null;
+      }
+      setName(next.name);
+    }
+
+    const nextDoc = normalizeNoteDoc(next.content);
+    const nextDocStr = canonicalJSON(nextDoc);
+    if (nextDocStr === lastServerDocRef.current) return;
+    if (!editor) return;
+
+    if (autoSaveTimer.current) {
+      clearTimeout(autoSaveTimer.current);
+      autoSaveTimer.current = null;
+    }
+    lastServerDocRef.current = nextDocStr;
+    setSelectedImage(null);
+    setToolbarPosition({ top: 0, left: 0 });
+    editor.commands.setContent(nextDoc, { emitUpdate: false });
+    lastLocalDocRef.current = canonicalJSON(editor.getJSON());
+  };
+
+  useArtifactEditorSync({ artifact, ready: !!editor, applyRemote: applyRemoteArtifact });
 
   useEffect(() => {
     if (!editor) return;
@@ -1057,6 +1077,7 @@ export default function NoteEditor({ artifact }: NoteEditorProps) {
         open={showSettings}
         onClose={() => setShowSettings(false)}
         artifact={artifact}
+        onSaved={onSaved}
       />
     </Box>
   );
