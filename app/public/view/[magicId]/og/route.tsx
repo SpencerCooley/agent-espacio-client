@@ -1,12 +1,11 @@
 import { ImageResponse } from "next/og";
 import {
-  API_BASE_URL,
   getPublicView,
+  resolvePublicCoverUrl,
   type PublicViewData,
 } from "@/lib/server/api";
 
-export const size = { width: 1200, height: 630 };
-export const contentType = "image/png";
+const size = { width: 1200, height: 630 };
 
 const TYPE_LABELS: Record<string, string> = {
   folder: "Folder",
@@ -41,28 +40,10 @@ function getTypeLabel(view: PublicViewData): string {
   return TYPE_LABELS[view.artifact?.type || ""] || "Artifact";
 }
 
-function resolveCoverUrl(view: PublicViewData): string | null {
-  if (view.kind === "artifact" && view.artifact?.cover_url) {
-    return `${API_BASE_URL}${view.artifact.cover_url}`;
-  }
-  if (view.kind === "asset") {
-    const asset = view.asset;
-    if (!asset) return null;
-    const base = `${API_BASE_URL}/public/assets/${asset.public_magic_id}/download`;
-    if (asset.is_image) return `${base}?size=512`;
-    const mime = asset.mime_type || "";
-    if (mime.startsWith("video/") || mime === "model/gltf-binary") {
-      return `${base}?size=512`;
-    }
-  }
-  return null;
-}
-
-export default async function Image({
-  params,
-}: {
-  params: Promise<{ magicId: string }>;
-}) {
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ magicId: string }> }
+) {
   const { magicId } = await params;
 
   let view: PublicViewData | null = null;
@@ -72,7 +53,7 @@ export default async function Image({
     // Fall through to generic card
   }
 
-  const coverUrl = view ? resolveCoverUrl(view) : null;
+  const coverUrl = view ? resolvePublicCoverUrl(view) : null;
 
   if (coverUrl) {
     // Redirect crawlers to the actual image. The target is a public endpoint,

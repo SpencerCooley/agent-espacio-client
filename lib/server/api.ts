@@ -30,7 +30,7 @@ const DEFAULT_REVALIDATE = 60;
 async function serverFetch<T>(path: string, revalidate: number = DEFAULT_REVALIDATE): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     headers: { Accept: "application/json" },
-    next: { revalidate },
+    ...(revalidate <= 0 ? { cache: "no-store" as const } : { next: { revalidate } }),
   });
 
   if (!res.ok) {
@@ -227,7 +227,24 @@ export interface FeedResponse {
 // ============================================================================
 
 export function getPublicView(magicId: string): Promise<PublicViewData> {
-  return serverFetch<PublicViewData>(`/public/view/${magicId}`);
+  return serverFetch<PublicViewData>(`/public/view/${magicId}`, 0);
+}
+
+export function resolvePublicCoverUrl(view: PublicViewData): string | null {
+  if (view.kind === "artifact" && view.artifact?.cover_url) {
+    return `${API_BASE_URL}${view.artifact.cover_url}`;
+  }
+  if (view.kind === "asset") {
+    const asset = view.asset;
+    if (!asset) return null;
+    const base = `${API_BASE_URL}/public/assets/${asset.public_magic_id}/download`;
+    if (asset.is_image) return `${base}?size=512`;
+    const mime = asset.mime_type || "";
+    if (mime.startsWith("video/") || mime === "model/gltf-binary") {
+      return `${base}?size=512`;
+    }
+  }
+  return null;
 }
 
 export function getPublicComposition(magicId: string): Promise<PublicCompositionData> {

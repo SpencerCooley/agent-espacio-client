@@ -10,6 +10,7 @@ import {
   SITE_URL,
   getPublicView,
   getPublicComposition,
+  resolvePublicCoverUrl,
   getPublicAppearance,
   type PublicViewData,
   type PublicCompositionData,
@@ -50,11 +51,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     }
 
     const url = `${SITE_URL}/public/view/${magicId}`;
+    const coverImageUrl =
+      resolvePublicCoverUrl(view) || `${SITE_URL}/public/view/${magicId}/og`;
 
-    // og:image is provided by the opengraph-image.tsx file convention in the
-    // same route segment. It handles redirects to actual covers and renders a
-    // branded fallback card for everything else. The convention URL is stable
-    // and never expires, unlike the signed cover URLs we used previously.
+    // Point og:image/twitter:image directly at the actual cover URL (e.g. a
+    // gallery mosaic) so crawlers fetch it without a redirect layer. The
+    // branded fallback card lives at /public/view/{magicId}/og.
     return {
       title: name,
       description,
@@ -64,11 +66,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
         type: ogType,
         url,
         siteName: SITE_NAME,
+        images: [coverImageUrl],
       },
       twitter: {
         card: "summary_large_image",
         title: name,
         description,
+        images: [coverImageUrl],
       },
       alternates: { canonical: url },
     };
