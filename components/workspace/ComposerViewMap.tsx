@@ -5,6 +5,14 @@ import { Box, Button, Typography } from '@mui/material';
 import { OpenInNew as OpenInNewIcon } from '@mui/icons-material';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import {
+  getFeatureColor,
+  getFeatureFillOpacity,
+  getFeatureStrokeWidth,
+  getFeatureLineOpacity,
+  getFeatureMarkerSize,
+  getFeatureMarkerOpacity,
+} from '../../lib/map-feature-style';
 
 interface ComposerViewMapProps {
   content: any;
@@ -68,18 +76,6 @@ function getStyleUrl(mapStyle: string) {
   }
 }
 
-function getFeatureColor(feature: any): string {
-  return feature?.properties?.style?.color || '#1976d2';
-}
-
-function getFeatureFillOpacity(feature: any): number {
-  return feature?.properties?.style?.fillOpacity ?? 0.3;
-}
-
-function getFeatureStrokeWidth(feature: any): number {
-  return feature?.properties?.style?.strokeWidth ?? 2;
-}
-
 export default function ComposerViewMap({ content, name, publicMagicId, isPreview }: ComposerViewMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -138,14 +134,24 @@ export default function ComposerViewMap({ content, name, publicMagicId, isPrevie
         points.forEach((feature: any) => {
           const coords = feature.geometry.coordinates;
           const color = getFeatureColor(feature);
+          const markerSize = getFeatureMarkerSize(feature, 16);
+          const markerOpacity = getFeatureMarkerOpacity(feature, 1);
+          const borderWidth = Math.max(1, Math.round(markerSize / 8));
 
           const el = document.createElement('div');
-          el.style.width = '16px';
-          el.style.height = '16px';
-          el.style.borderRadius = '50%';
-          el.style.backgroundColor = color;
-          el.style.border = '2px solid white';
-          el.style.boxShadow = '0 2px 4px rgba(0,0,0,0.3)';
+          el.style.width = `${markerSize}px`;
+          el.style.height = `${markerSize}px`;
+
+          const dot = document.createElement('div');
+          dot.style.position = 'absolute';
+          dot.style.inset = '0';
+          dot.style.borderRadius = '50%';
+          dot.style.backgroundColor = color;
+          dot.style.border = `${borderWidth}px solid white`;
+          dot.style.boxShadow = '0 2px 4px rgba(0,0,0,0.3)';
+          dot.style.opacity = String(markerOpacity);
+          dot.style.pointerEvents = 'none';
+          el.appendChild(dot);
 
           new maplibregl.Marker({ element: el })
             .setLngLat([coords[0], coords[1]])
@@ -165,6 +171,7 @@ export default function ComposerViewMap({ content, name, publicMagicId, isPrevie
           const geometryType = feature.geometry?.type;
           const color = getFeatureColor(feature);
           const fillOpacity = getFeatureFillOpacity(feature);
+          const lineOpacity = getFeatureLineOpacity(feature);
           const strokeWidth = getFeatureStrokeWidth(feature);
 
           if (geometryType === 'Polygon' || geometryType === 'MultiPolygon') {
@@ -195,6 +202,7 @@ export default function ComposerViewMap({ content, name, publicMagicId, isPrevie
               paint: {
                 'line-color': color,
                 'line-width': strokeWidth,
+                'line-opacity': lineOpacity,
               },
             });
           }

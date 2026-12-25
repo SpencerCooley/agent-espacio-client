@@ -51,6 +51,9 @@ interface Feature {
     style?: {
       color?: string;
       fillOpacity?: number;
+      lineOpacity?: number;
+      markerSize?: number;
+      markerOpacity?: number;
       strokeWidth?: number;
     };
     associations?: Array<{
@@ -230,6 +233,10 @@ export default function MapGeometryPanel({
   const style = selectedFeature.properties?.style || {};
   const associations = selectedFeature.properties?.associations || [];
   const metadata = selectedFeature.properties?.metadata || {};
+  const geometryType = selectedFeature.geometry.type;
+  const isPoint = geometryType === 'Point';
+  const isLine = geometryType === 'LineString' || geometryType === 'MultiLineString';
+  const isPolygon = geometryType === 'Polygon' || geometryType === 'MultiPolygon';
 
   return (
     <Paper
@@ -372,53 +379,135 @@ export default function MapGeometryPanel({
               </Box>
             </Box>
 
-            {/* Fill Opacity */}
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                Fill Opacity: {((style?.fillOpacity ?? 0.3) * 100).toFixed(0)}%
-              </Typography>
-              <Slider
-                value={style?.fillOpacity ?? 0.3}
-                onChange={(_, v) => {
-                  const updated = {
-                    ...selectedFeature,
-                    properties: {
-                      ...selectedFeature.properties,
-                      style: { ...style, fillOpacity: v as number },
-                    },
-                  };
-                  onUpdateFeature(updated);
-                }}
-                min={0}
-                max={1}
-                step={0.05}
-                size="small"
-              />
-            </Box>
+            {/* Polygon Fill Opacity */}
+            {isPolygon && (
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Fill Opacity: {((style?.fillOpacity ?? 0.3) * 100).toFixed(0)}%
+                </Typography>
+                <Slider
+                  value={style?.fillOpacity ?? 0.3}
+                  onChange={(_, v) => {
+                    const updated = {
+                      ...selectedFeature,
+                      properties: {
+                        ...selectedFeature.properties,
+                        style: { ...style, fillOpacity: v as number },
+                      },
+                    };
+                    onUpdateFeature(updated);
+                  }}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  size="small"
+                />
+              </Box>
+            )}
 
-            {/* Stroke Width */}
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                Stroke Width: {style?.strokeWidth ?? 2}px
-              </Typography>
-              <Slider
-                value={style?.strokeWidth ?? 2}
-                onChange={(_, v) => {
-                  const updated = {
-                    ...selectedFeature,
-                    properties: {
-                      ...selectedFeature.properties,
-                      style: { ...style, strokeWidth: v as number },
-                    },
-                  };
-                  onUpdateFeature(updated);
-                }}
-                min={1}
-                max={10}
-                step={1}
-                size="small"
-              />
-            </Box>
+            {/* Line Opacity */}
+            {isLine && (
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Opacity: {((style?.lineOpacity ?? 1) * 100).toFixed(0)}%
+                </Typography>
+                <Slider
+                  value={style?.lineOpacity ?? 1}
+                  onChange={(_, v) => {
+                    const updated = {
+                      ...selectedFeature,
+                      properties: {
+                        ...selectedFeature.properties,
+                        style: { ...style, lineOpacity: v as number },
+                      },
+                    };
+                    onUpdateFeature(updated);
+                  }}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  size="small"
+                />
+              </Box>
+            )}
+
+            {/* Point Marker Size */}
+            {isPoint && (
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Marker Size: {style?.markerSize ?? 32}px
+                </Typography>
+                <Slider
+                  value={style?.markerSize ?? 32}
+                  onChange={(_, v) => {
+                    const updated = {
+                      ...selectedFeature,
+                      properties: {
+                        ...selectedFeature.properties,
+                        style: { ...style, markerSize: v as number },
+                      },
+                    };
+                    onUpdateFeature(updated);
+                  }}
+                  min={8}
+                  max={96}
+                  step={1}
+                  size="small"
+                />
+              </Box>
+            )}
+
+            {/* Point Marker Opacity */}
+            {isPoint && (
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Opacity: {((style?.markerOpacity ?? 1) * 100).toFixed(0)}%
+                </Typography>
+                <Slider
+                  value={style?.markerOpacity ?? 1}
+                  onChange={(_, v) => {
+                    const updated = {
+                      ...selectedFeature,
+                      properties: {
+                        ...selectedFeature.properties,
+                        style: { ...style, markerOpacity: v as number },
+                      },
+                    };
+                    onUpdateFeature(updated);
+                  }}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  size="small"
+                />
+              </Box>
+            )}
+
+            {/* Stroke Width (lines and polygon outlines) */}
+            {(isLine || isPolygon) && (
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Stroke Width: {style?.strokeWidth ?? 2}px
+                </Typography>
+                <Slider
+                  value={style?.strokeWidth ?? 2}
+                  onChange={(_, v) => {
+                    const updated = {
+                      ...selectedFeature,
+                      properties: {
+                        ...selectedFeature.properties,
+                        style: { ...style, strokeWidth: v as number },
+                      },
+                    };
+                    onUpdateFeature(updated);
+                  }}
+                  min={1}
+                  max={10}
+                  step={1}
+                  size="small"
+                />
+              </Box>
+            )}
 
             {/* Metadata JSON */}
             <Divider />

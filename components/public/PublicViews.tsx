@@ -14,6 +14,14 @@ import { highlightCode } from '../../lib/prism-highlight';
 import { markdownContentSx } from '../../lib/markdown-styles';
 import 'prismjs/themes/prism-tomorrow.css';
 import { API_BASE_URL } from '../../services/api';
+import {
+  getFeatureColor,
+  getFeatureFillOpacity,
+  getFeatureStrokeWidth,
+  getFeatureLineOpacity,
+  getFeatureMarkerSize,
+  getFeatureMarkerOpacity,
+} from '../../lib/map-feature-style';
 
 interface AssetViewProps {
   id: string;
@@ -499,18 +507,6 @@ interface MapViewProps {
   themeMode?: 'light' | 'dark';
 }
 
-function getFeatureColor(feature: any): string {
-  return feature?.properties?.style?.color || '#1976d2';
-}
-
-function getFeatureFillOpacity(feature: any): number {
-  return feature?.properties?.style?.fillOpacity ?? 0.3;
-}
-
-function getFeatureStrokeWidth(feature: any): number {
-  return feature?.properties?.style?.strokeWidth ?? 2;
-}
-
 const CARTO_VOYAGER_URL = 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
 const CARTO_DARK_MATTER_URL = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 
@@ -644,14 +640,24 @@ export function MapPublicView({ content, name, description, isPreview, themeMode
     points.forEach((feature: any) => {
       const coords = feature.geometry.coordinates;
       const color = getFeatureColor(feature);
+      const markerSize = getFeatureMarkerSize(feature, 24);
+      const markerOpacity = getFeatureMarkerOpacity(feature, 1);
+      const borderWidth = Math.max(1, Math.round(markerSize / 12));
       const el = document.createElement('div');
-      el.style.width = '24px';
-      el.style.height = '24px';
-      el.style.borderRadius = '50%';
-      el.style.backgroundColor = color;
-      el.style.border = '2px solid white';
-      el.style.boxShadow = '0 2px 4px rgba(0,0,0,0.3)';
+      el.style.width = `${markerSize}px`;
+      el.style.height = `${markerSize}px`;
       el.style.cursor = 'pointer';
+
+      const dot = document.createElement('div');
+      dot.style.position = 'absolute';
+      dot.style.inset = '0';
+      dot.style.borderRadius = '50%';
+      dot.style.backgroundColor = color;
+      dot.style.border = `${borderWidth}px solid white`;
+      dot.style.boxShadow = '0 2px 4px rgba(0,0,0,0.3)';
+      dot.style.opacity = String(markerOpacity);
+      dot.style.pointerEvents = 'none';
+      el.appendChild(dot);
 
       const marker = new maplibregl.Marker({ element: el })
         .setLngLat([coords[0], coords[1]])
@@ -718,6 +724,7 @@ export function MapPublicView({ content, name, description, isPreview, themeMode
       const geometryType = feature.geometry?.type;
       const color = getFeatureColor(feature);
       const fillOpacity = getFeatureFillOpacity(feature);
+      const lineOpacity = getFeatureLineOpacity(feature);
       const strokeWidth = getFeatureStrokeWidth(feature);
 
       if (geometryType === 'Polygon' || geometryType === 'MultiPolygon') {
@@ -748,6 +755,7 @@ export function MapPublicView({ content, name, description, isPreview, themeMode
           paint: {
             'line-color': color,
             'line-width': strokeWidth,
+            'line-opacity': lineOpacity,
           },
         });
       }

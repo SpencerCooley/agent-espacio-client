@@ -28,6 +28,11 @@ import AssociationExplorer from './AssociationExplorer';
 import { artifactService, Artifact } from '../../services/artifacts';
 import { useArtifactEditorSync } from '../../hooks/useArtifactEditorSync';
 import { canonicalJSON } from '../../lib/canonical-json';
+import {
+  getFeatureColor,
+  getFeatureMarkerSize,
+  getFeatureMarkerOpacity,
+} from '../../lib/map-feature-style';
 
 interface MapEditorProps {
   artifact: Artifact;
@@ -105,16 +110,26 @@ function getDefaultName(type: string, index: number): string {
   }
 }
 
-function getFeatureColor(feature: any): string {
-  return feature?.properties?.style?.color || '#1976d2';
+function withFeatureIds(geojson: any) {
+  return {
+    ...geojson,
+    features: (geojson?.features || []).map((f: any) => ({
+      ...f,
+      properties: { ...(f.properties || {}), __featureId: f.id },
+    })),
+  };
 }
 
-function getFeatureFillOpacity(feature: any): number {
-  return feature?.properties?.style?.fillOpacity ?? 0.3;
-}
-
-function getFeatureStrokeWidth(feature: any): number {
-  return feature?.properties?.style?.strokeWidth ?? 2;
+function queryEditableFeatureAtPoint(map: maplibregl.Map, point: { x: number; y: number }) {
+  const layers = ['geojson-lines', 'geojson-polygons-fill', 'geojson-polygons-outline'].filter((id) => map.getLayer(id));
+  if (!layers.length) return null;
+  const pad = 3;
+  const box: [[number, number], [number, number]] = [
+    [point.x - pad, point.y - pad],
+    [point.x + pad, point.y + pad],
+  ];
+  const features = map.queryRenderedFeatures(box, { layers });
+  return features[0] ?? null;
 }
 
 export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
@@ -459,7 +474,7 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
     const currentGeoJSON = geoJSONRef.current;
     map.addSource('geojson-features', {
       type: 'geojson',
-      data: currentGeoJSON,
+      data: withFeatureIds(currentGeoJSON),
     });
 
     // Point layer - uses feature color
@@ -469,8 +484,9 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
       source: 'geojson-features',
       filter: ['==', ['geometry-type'], 'Point'],
       paint: {
-        'circle-radius': 6,
+        'circle-radius': ['/', ['coalesce', ['get', 'markerSize', ['get', 'style']], 12], 2],
         'circle-color': ['coalesce', ['get', 'color', ['get', 'style']], '#1976d2'],
+        'circle-opacity': ['coalesce', ['get', 'markerOpacity', ['get', 'style']], 1],
         'circle-stroke-width': 2,
         'circle-stroke-color': '#fff',
       },
@@ -481,10 +497,11 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
       id: 'geojson-lines',
       type: 'line',
       source: 'geojson-features',
-      filter: ['==', ['geometry-type'], 'LineString'],
+      filter: ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString']]],
       paint: {
         'line-color': ['coalesce', ['get', 'color', ['get', 'style']], '#1976d2'],
         'line-width': ['coalesce', ['get', 'strokeWidth', ['get', 'style']], 3],
+        'line-opacity': ['coalesce', ['get', 'lineOpacity', ['get', 'style']], 1],
       },
     });
 
@@ -611,16 +628,26 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
     points.forEach((feature: any) => {
       const coords = feature.geometry.coordinates;
       const color = getFeatureColor(feature);
+      const markerSize = getFeatureMarkerSize(feature, 32);
+      const markerOpacity = getFeatureMarkerOpacity(feature, 1);
       const isActive = currentSelectedId === feature.id || currentHoveredId === feature.id;
+      const borderWidth = Math.max(2, Math.round(markerSize / 10)) + (isActive ? 1 : 0);
       const el = document.createElement('div');
-      el.style.width = '32px';
-      el.style.height = '32px';
-      el.style.backgroundColor = color;
-      el.style.borderRadius = '50%';
-      el.style.border = isActive ? '4px solid #f44336' : '3px solid #fff';
-      el.style.boxShadow = isActive ? '0 0 0 2px rgba(244, 67, 54, 0.4)' : '0 2px 6px rgba(0,0,0,0.3)';
+      el.style.width = `${markerSize}px`;
+      el.style.height = `${markerSize}px`;
       el.style.cursor = 'pointer';
-      el.style.transition = 'border-color 0.2s ease, box-shadow 0.2s ease';
+
+      const dot = document.createElement('div');
+      dot.style.position = 'absolute';
+      dot.style.inset = '0';
+      dot.style.backgroundColor = color;
+      dot.style.borderRadius = '50%';
+      dot.style.border = `${borderWidth}px solid ${isActive ? '#f44336' : '#fff'}`;
+      dot.style.boxShadow = isActive ? '0 0 0 2px rgba(244, 67, 54, 0.4)' : '0 2px 6px rgba(0,0,0,0.3)';
+      dot.style.opacity = String(markerOpacity);
+      dot.style.transition = 'border-color 0.2s ease, box-shadow 0.2s ease';
+      dot.style.pointerEvents = 'none';
+      el.appendChild(dot);
 
       const marker = new maplibregl.Marker({
         element: el,
@@ -708,6 +735,45 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
           });
 
           vertexMarkersRef.current.push({ marker, featureId: feature.id, polygonIndex: 0, ringIndex: 0, vertexIndex: index });
+        });
+      } else if (feature.geometry.type === 'MultiLineString') {
+        feature.geometry.coordinates.forEach((line: [number, number][], lineIndex: number) => {
+          line.forEach((coord: [number, number], index: number) => {
+            const el = createVertexElement(isActive);
+            const marker = new maplibregl.Marker({
+              element: el,
+              draggable: true,
+            })
+              .setLngLat(coord)
+              .addTo(map);
+
+            marker.on('dragend', () => {
+              const newLngLat = marker.getLngLat();
+              const newGeoJSON = {
+                ...geoJSONRef.current,
+                features: geoJSONRef.current.features.map((f: any) => {
+                  if (f.id === feature.id) {
+                    const newLines = [...f.geometry.coordinates];
+                    const newLine = [...newLines[lineIndex]];
+                    newLine[index] = [newLngLat.lng, newLngLat.lat];
+                    newLines[lineIndex] = newLine;
+                    return {
+                      ...f,
+                      geometry: {
+                        ...f.geometry,
+                        coordinates: newLines,
+                      },
+                    };
+                  }
+                  return f;
+                }),
+              };
+              setGeoJSON(newGeoJSON);
+              triggerGeoJSONSave(newGeoJSON);
+            });
+
+            vertexMarkersRef.current.push({ marker, featureId: feature.id, polygonIndex: lineIndex, ringIndex: 0, vertexIndex: index });
+          });
         });
       } else if (feature.geometry.type === 'Polygon') {
         feature.geometry.coordinates.forEach((ring: number[][], ringIndex: number) => {
@@ -1306,7 +1372,7 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
 
     if (map) {
       const source = map.getSource('geojson-features') as maplibregl.GeoJSONSource;
-      if (source) source.setData(newGeoJSON);
+      if (source) source.setData(withFeatureIds(newGeoJSON));
       addGeoJSONLayers(map);
       syncVertexMarkers(map);
     }
@@ -1413,7 +1479,7 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
 
     if (map) {
       const source = map.getSource('geojson-features') as maplibregl.GeoJSONSource;
-      if (source) source.setData(newGeoJSON);
+      if (source) source.setData(withFeatureIds(newGeoJSON));
       addGeoJSONLayers(map);
       syncVertexMarkers(map);
     }
@@ -1487,7 +1553,7 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
 
       if (map) {
         const source = map.getSource('geojson-features') as maplibregl.GeoJSONSource;
-        if (source) source.setData(newGeoJSON);
+        if (source) source.setData(withFeatureIds(newGeoJSON));
         addGeoJSONLayers(map);
         syncVertexMarkers(map);
       }
@@ -1516,7 +1582,7 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
     const map = mapRef.current;
     if (map) {
       const source = map.getSource('geojson-features') as maplibregl.GeoJSONSource;
-      if (source) source.setData(newGeoJSON);
+      if (source) source.setData(withFeatureIds(newGeoJSON));
       addGeoJSONLayers(map);
       syncMarkers(map);
       syncVertexMarkers(map);
@@ -1601,6 +1667,22 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
       syncVertexMarkers(map);
     });
 
+    let hoveringFeature = false;
+    const setFeatureCursor = (hovering: boolean) => {
+      if (hovering === hoveringFeature) return;
+      hoveringFeature = hovering;
+      map.getCanvas().style.cursor = hovering ? 'pointer' : '';
+    };
+
+    map.on('mousemove', (e) => {
+      if (drawModeRef.current !== 'simple_select') {
+        setFeatureCursor(false);
+        return;
+      }
+      setFeatureCursor(!!queryEditableFeatureAtPoint(map, e.point));
+    });
+    map.on('mouseout', () => setFeatureCursor(false));
+
     map.on('click', (e) => {
       const lng = e.lngLat.lng;
       const lat = e.lngLat.lat;
@@ -1676,7 +1758,13 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
         const target = e.originalEvent?.target as HTMLElement;
         const isMarkerClick = !!target?.closest('.maplibregl-marker');
         if (!isMarkerClick) {
-          handleSelectFeature(null);
+          const clickedFeature = queryEditableFeatureAtPoint(map, e.point);
+          const clickedId = clickedFeature?.properties?.__featureId ?? clickedFeature?.id;
+          if (clickedId != null) {
+            handleSelectFeature(String(clickedId));
+          } else {
+            handleSelectFeature(null);
+          }
         }
       }
     });
@@ -1755,7 +1843,7 @@ export default function MapEditor({ artifact, onSaved }: MapEditorProps) {
       syncVertexMarkers(map);
       const source = map.getSource('geojson-features') as maplibregl.GeoJSONSource;
       if (source) {
-        source.setData(geoJSON);
+        source.setData(withFeatureIds(geoJSON));
       }
     }
   }, [geoJSON, selectedFeatureId, hoveredFeatureId, syncMarkers, syncVertexMarkers]);
