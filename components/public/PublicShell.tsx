@@ -91,7 +91,7 @@ export default function PublicShell({ children, logoText = 'Agent Espacio', full
                   sx={{
                     minHeight: 24,
                     width: 'auto',
-                    maxWidth: 'none',
+                    maxWidth: 160,
                     objectFit: 'contain',
                     cursor: 'pointer',
                     transition: 'opacity 0.2s ease',
